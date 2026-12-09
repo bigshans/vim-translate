@@ -23,6 +23,9 @@
 :TranslateProvider               " 看/改 dict、translate、ai 各用什么源
 ```
 
+`<Tab>` 补全：`--to=` / `--from=` 补语言，`--provider=` 补源名，
+`:TranslateProvider` 分位置补完（类别 → 该类下的源）。
+
 所有行为都是 `:Translate` 的参数：`--to=` / `--from=` / `--replace` /
 `--speak` / `--provider=` / `--ai`，带 `!` 轮换免费源。
 

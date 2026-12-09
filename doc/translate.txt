@@ -51,7 +51,15 @@ CONTENTS                                               *translate-contents*
     --provider={名}    指定源：youdao / google / deepseek
     --ai               等价 --provider=deepseek（要 key、要钱）
 
-目标语言补全候选：auto zh-CN zh-TW en ja ko fr de ru es pt it ar th vi。
+命令都带补全（<Tab>）：
+    :Translate --<Tab>             补参数名
+    :Translate --to=<Tab>          补语言（46 个，含 auto / zh-CN / zh-TW / en…）
+    :Translate --from=<Tab>        同上
+    :Translate --provider=<Tab>    补 provider 名
+    :TranslateProvider <Tab>       补类别（dict / translate / ai）
+    :TranslateProvider ai <Tab>    补该类下的 provider（deepseek）
+    :TranslateProvider translate <Tab>   → google
+    :TranslateProvider dict <Tab>       → youdao
 
 方向不需要独立命令：想反向翻就指定 --to，例如 :Translate --to=en。
 当前方向会显示在弹窗标题上，比如 translate / google  zh-CN→en。

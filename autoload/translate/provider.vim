@@ -162,8 +162,34 @@ function! translate#provider#complete(arglead, cmdline, cursorpos) abort
     return filter(copy(s:order), 'stridx(v:val, a:arglead) == 0')
 endfunction
 
+" 某一类 provider 的名字
+function! translate#provider#names(kind) abort
+    return filter(copy(s:order), 'translate#provider#kind(v:val) ==# a:kind')
+endfunction
+
 function! translate#provider#complete_kind(arglead, cmdline, cursorpos) abort
     return filter(['dict', 'translate', 'ai'], 'stridx(v:val, a:arglead) == 0')
+endfunction
+
+" :TranslateProvider [类] [名] 的分位置补全
+function! translate#provider#complete_config(arglead, cmdline, cursorpos) abort
+    let lead = strpart(a:cmdline, 0, a:cursorpos)
+    " 去掉开头的冒号、行范围（'<,'> / % / 1,3 之类）
+    let lead = substitute(lead, '^\s*:\?', '', '')
+    let lead = substitute(lead, '^\%(<,\?>\|[%.$]\|\d\+\%(,\d\+\)\?\)\s\+', '', '')
+    let tokens = split(lead, '\s\+')
+    " 已完成参数个数（含命令名本身）
+    let done = lead =~# '\s$' ? len(tokens) : len(tokens) - 1
+
+    if done <= 1
+        return translate#provider#complete_kind(a:arglead, a:cmdline, a:cursorpos)
+    endif
+    if done == 2
+        let kind = get(tokens, 1, '')
+        return filter(translate#provider#names(kind),
+                    \ 'stridx(v:val, a:arglead) == 0')
+    endif
+    return []
 endfunction
 
 " ===============

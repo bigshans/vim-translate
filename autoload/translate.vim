@@ -338,8 +338,13 @@ function! translate#complete_args(arglead, cmdline, cursorpos) abort
 endfunction
 
 function! translate#complete_lang(arglead, cmdline, cursorpos) abort
-    let langs = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'ru',
-                \ 'es', 'pt', 'it', 'ar', 'th', 'vi']
+    " 常用的排前面，其余按字母序
+    let langs = ['auto', 'zh-CN', 'zh-TW', 'zh', 'en', 'en-US', 'en-GB', 'ja',
+                \ 'ko', 'fr', 'de', 'ru', 'es', 'pt', 'it',
+                \ 'ar', 'bg', 'bn', 'ca', 'cs', 'da', 'el', 'et', 'fa', 'fi',
+                \ 'he', 'hi', 'hr', 'hu', 'id', 'lt', 'lv', 'ms', 'nl', 'no',
+                \ 'pl', 'ro', 'sk', 'sl', 'sr', 'sv', 'th', 'tr', 'uk', 'ur',
+                \ 'vi']
     return filter(langs, 'stridx(v:val, a:arglead) == 0')
 endfunction
 

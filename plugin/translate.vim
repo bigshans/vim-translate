@@ -37,7 +37,7 @@ command! -range -nargs=* -bang -complete=customlist,translate#complete_args Tran
             \ call translate#cmd(<range>, <line1>, <line2>, <bang>0, <q-args>)
 
 " 配置：显示/切换 dict、translate、ai 三类各用什么源
-command! -nargs=* -complete=customlist,translate#provider#complete_kind TranslateProvider
+command! -nargs=* -complete=customlist,translate#provider#complete_config TranslateProvider
             \ call translate#provider#config(<f-args>)
 
 " ===============
