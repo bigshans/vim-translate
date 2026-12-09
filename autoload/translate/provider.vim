@@ -1,0 +1,480 @@
+scriptencoding utf-8
+
+" provider 注册表。kind:
+"   dict      —— 词典查询（音标 + 释义），有免费源
+"   translate —— 普通机器翻译，免费
+"   ai        —— AI 翻译，要 key、要钱，默认不进自动流程
+let s:meta = {
+            \ 'youdao':   {'kind': 'dict',      'free': 1, 'func': 'translate#dict#youdao'},
+            \ 'google':   {'kind': 'translate', 'free': 1, 'func': 'translate#provider#google'},
+            \ 'deepseek': {'kind': 'ai',        'free': 0, 'func': 'translate#provider#deepseek'},
+            \ }
+let s:order = ['youdao', 'google', 'deepseek']
+
+" ===============
+" 注册表查询
+" ===============
+
+function! translate#provider#list() abort
+    return copy(s:order)
+endfunction
+
+function! translate#provider#kind(name) abort
+    return get(get(s:meta, a:name, {}), 'kind', '')
+endfunction
+
+function! translate#provider#is_free(name) abort
+    return get(get(s:meta, a:name, {}), 'free', 0)
+endfunction
+
+function! translate#provider#request(name, text, ctx) abort
+    if !has_key(s:meta, a:name)
+        throw 'translate: 未知 provider ' . a:name
+    endif
+    call call(s:meta[a:name].func, [a:text, a:ctx])
+endfunction
+
+" 各类 provider 的默认值
+function! translate#provider#default(kind) abort
+    if a:kind ==# 'dict'
+        return get(g:, 'translate_dict_provider', 'youdao')
+    elseif a:kind ==# 'ai'
+        return get(g:, 'translate_ai_provider', 'deepseek')
+    endif
+    " 兼容旧配置里的 g:translate_provider
+    let name = get(g:, 'translate_translate_provider', '')
+    if empty(name)
+        let name = get(g:, 'translate_provider', 'google')
+    endif
+    return translate#provider#kind(name) ==# 'translate' ? name : 'google'
+endfunction
+
+" ===============
+" 决定这串文本该用哪些源
+" ===============
+
+" 单个英文词/短词组（含 give up 这种）视为查词
+function! translate#provider#looks_like_word(text) abort
+    if !get(g:, 'translate_auto_dict', 1)
+        return 0
+    endif
+    let t = trim(a:text)
+    if empty(t) || strlen(t) > get(g:, 'translate_word_maxlen', 30)
+        return 0
+    endif
+    if t !~# "^[A-Za-z][A-Za-z' \t.-]*$"
+        return 0
+    endif
+    return len(split(t, '\s\+')) <= get(g:, 'translate_word_maxwords', 3)
+endfunction
+
+" 返回要依次尝试的 provider 列表。
+" a:2 目标语言（决定要不要查词典）
+function! translate#provider#chain(text, explicit, ...) abort
+    let tl = a:0 ? a:1 : translate#lang_target()
+    if !empty(a:explicit)
+        if !has_key(s:meta, a:explicit)
+            throw 'translate: 未知 provider ' . a:explicit
+        endif
+        let chain = [a:explicit]
+        " 显式指定词典时，后面照样附一行普通翻译
+        if translate#provider#kind(a:explicit) ==# 'dict'
+            call add(chain, translate#provider#default('translate'))
+        endif
+        return uniq(chain)
+    endif
+
+    let free_trans = translate#provider#default('translate')
+    let chain = []
+    " 有道给的是中文释义，只有翻成中文时才有意义
+    if s:target_is_chinese(tl) && translate#provider#looks_like_word(a:text)
+        call add(chain, translate#provider#default('dict'))
+    endif
+    call add(chain, free_trans)
+
+    " AI 要花钱，只有明确打开才进轮换
+    if get(g:, 'translate_ai_in_rotation', 0)
+        let ai = translate#provider#default('ai')
+        if !empty(ai) && translate#provider#available(ai)
+            call add(chain, ai)
+        endif
+    endif
+    return uniq(chain)
+endfunction
+
+" 目标是中文才用词典
+function! s:target_is_chinese(tl) abort
+    return a:tl =~? '^zh'
+endfunction
+
+" <Plug> / :Translate! 用：在免费源之间轮换
+function! translate#provider#rotate() abort
+    let free = filter(copy(s:order), 'translate#provider#is_free(v:val)')
+    if empty(free)
+        return ''
+    endif
+    let last = get(g:, 'translate_rotate_last', free[0])
+    let i = index(free, last)
+    let nxt = free[(i + 1) % len(free)]
+    let g:translate_rotate_last = nxt
+    return nxt
+endfunction
+
+" :TranslateProvider [kind] [name]
+function! translate#provider#config(...) abort
+    if a:0 == 0
+        echo 'dict: ' . translate#provider#default('dict')
+                    \ . '   translate: ' . translate#provider#default('translate')
+                    \ . '   ai: ' . translate#provider#default('ai')
+                    \ . ' (' . (translate#provider#available(translate#provider#default('ai'))
+                    \           ? 'key 已配置' : '无 key') . ')'
+        echo '全部: ' . join(s:order, ', ')
+                    \ . '   免费: ' . join(filter(copy(s:order), 'translate#provider#is_free(v:val)'), ', ')
+        return
+    endif
+
+    let kind = a:1
+    if index(['dict', 'translate', 'ai'], kind) < 0
+        echoerr 'translate: kind 只能是 dict / translate / ai'
+        return
+    endif
+    if a:0 == 1
+        echo kind . ': ' . translate#provider#default(kind)
+        return
+    endif
+
+    let name = a:2
+    if translate#provider#kind(name) !=# kind
+        echoerr 'translate: ' . name . ' 不是 ' . kind . ' 类 provider'
+        return
+    endif
+    if kind ==# 'dict'
+        let g:translate_dict_provider = name
+    elseif kind ==# 'ai'
+        let g:translate_ai_provider = name
+    else
+        let g:translate_translate_provider = name
+    endif
+    echo kind . ': ' . name
+endfunction
+
+function! translate#provider#complete(arglead, cmdline, cursorpos) abort
+    return filter(copy(s:order), 'stridx(v:val, a:arglead) == 0')
+endfunction
+
+function! translate#provider#complete_kind(arglead, cmdline, cursorpos) abort
+    return filter(['dict', 'translate', 'ai'], 'stridx(v:val, a:arglead) == 0')
+endfunction
+
+" ===============
+" Google（免费 gtx 接口，无 key）
+" ===============
+
+" Google 接口地址可以换成镜像/自建（g:translate_google_url）
+" 认两种形态：
+"   .../translate_a/single  (client=gtx&dt=t)  → 按句分段，能对齐原文
+"   .../translate_a/t       (client=dict-chrome-ex) → 整段返回
+function! translate#provider#google(text, ctx) abort
+    let url = get(g:, 'translate_google_url',
+                \ 'https://translate.googleapis.com/translate_a/single')
+    let client_mode = url =~# '/translate_a/t\%($\|[?&]\)'
+
+    let chunks = translate#chunks(a:text, get(g:, 'translate_max_chars', 1200))
+    let a:ctx.pending = len(chunks)
+    let a:ctx.raw = []
+    let a:ctx.segs = []
+    let a:ctx.errors = []
+    for i in range(len(chunks))
+        call add(a:ctx.raw, [])
+        call add(a:ctx.segs, [])
+    endfor
+
+    for i in range(len(chunks))
+        let cmd = translate#curl#prefix()
+        call extend(cmd, [
+                    \ '-H', 'User-Agent: Mozilla/5.0',
+                    \ '--data-urlencode', 'sl=' . get(a:ctx, 'sl', translate#lang_source()),
+                    \ '--data-urlencode', 'tl=' . get(a:ctx, 'tl', translate#lang_target()),
+                    \ '--data-urlencode', 'q=' . chunks[i],
+                    \ ])
+        if client_mode
+            call add(cmd, '--data-urlencode')
+            call add(cmd, 'client=dict-chrome-ex')
+            call add(cmd, '--get')
+        else
+            call extend(cmd, [
+                        \ '--data-urlencode', 'client=gtx',
+                        \ '--data-urlencode', 'dt=t',
+                        \ '--get',
+                        \ ])
+        endif
+        call add(cmd, url)
+
+        call translate#proc#start(cmd, {
+                    \ 'line': function('s:google_line', [a:ctx, i]),
+                    \ 'err': function('s:google_err', [a:ctx]),
+                    \ 'done': function('s:google_done', [a:ctx, i]),
+                    \ })
+    endfor
+endfunction
+
+function! s:google_line(ctx, idx, line) abort
+    call add(a:ctx.raw[a:idx], a:line)
+endfunction
+
+function! s:google_err(ctx, line) abort
+    if !empty(trim(a:line)) && has_key(a:ctx, 'errors')
+        call add(a:ctx.errors, a:line)
+    endif
+endfunction
+
+function! s:google_done(ctx, idx, status) abort
+    if a:ctx.finished
+        return
+    endif
+
+    let pair = s:parse_google(join(a:ctx.raw[a:idx], ''))
+    if empty(pair)
+        let detail = empty(a:ctx.errors) ? '' : ': ' . join(a:ctx.errors, ' ')
+        let msg = a:status > 0
+                    \ ? 'curl 退出码 ' . a:status . detail
+                    \ : '无法解析 Google 返回' . detail
+        call translate#ctx_error(a:ctx, msg)
+        return
+    endif
+    let a:ctx.segs[a:idx] = pair
+
+    let a:ctx.pending -= 1
+    if a:ctx.pending > 0
+        return
+    endif
+
+    let trans = []
+    let src = []
+    for segs in a:ctx.segs
+        for p in segs
+            call add(trans, p[0])
+            call add(src, p[1])
+        endfor
+    endfor
+    call translate#ctx_finish(a:ctx, trans, src)
+endfunction
+
+" 返回 [[译文, 原文], ...]；两种接口形态都认
+function! s:parse_google(json) abort
+    let out = []
+    if empty(trim(a:json))
+        return out
+    endif
+    try
+        let data = json_decode(a:json)
+    catch
+        return out
+    endtry
+    if type(data) != v:t_list || empty(data)
+        return out
+    endif
+
+    " /translate_a/single: [[["译","原",...], ...], null, "en", ...]
+    if type(data[0]) == v:t_list && !empty(data[0]) && type(data[0][0]) == v:t_list
+        for seg in data[0]
+            if type(seg) != v:t_list || empty(seg) || type(seg[0]) != v:t_string
+                continue
+            endif
+            let src = (len(seg) > 1 && type(seg[1]) == v:t_string) ? seg[1] : ''
+            call add(out, [seg[0], src])
+        endfor
+        return out
+    endif
+
+    " /translate_a/t: [["译","en"]] 或 ["译"]
+    if type(data[0]) == v:t_list
+        for pair in data
+            if type(pair) == v:t_list && !empty(pair) && type(pair[0]) == v:t_string
+                call add(out, [pair[0], ''])
+            endif
+        endfor
+        return out
+    endif
+    if type(data[0]) == v:t_string
+        call add(out, [data[0], ''])
+    endif
+    return out
+endfunction
+
+" ===============
+" DeepSeek（AI，要 key、要钱；SSE 流式）
+" ===============
+
+function! s:api_key() abort
+    let key = get(g:, 'translate_deepseek_key', '')
+    if !empty(key)
+        return trim(key)
+    endif
+    if !empty($DEEPSEEK_API_KEY)
+        return trim($DEEPSEEK_API_KEY)
+    endif
+    for file in s:key_files()
+        if !filereadable(file)
+            continue
+        endif
+        for line in readfile(file)
+            let line = trim(line)
+            if empty(line) || line[0] ==# '#'
+                continue
+            endif
+            " 支持直接放 key，也支持 DEEPSEEK_API_KEY=... / export ...
+            let eq = stridx(line, '=')
+            let val = eq < 0 ? line : trim(strpart(line, eq + 1))
+            let val = substitute(val, '^[''"]\(.*\)[''"]$', '\1', '')
+            if !empty(val)
+                return val
+            endif
+        endfor
+    endfor
+    return ''
+endfunction
+
+function! s:key_files() abort
+    let files = []
+    if !empty(get(g:, 'translate_key_file', ''))
+        call add(files, expand(g:translate_key_file))
+    endif
+    let xdg = empty($XDG_CONFIG_HOME) ? expand('~/.config') : $XDG_CONFIG_HOME
+    call add(files, xdg . '/vim-translate/deepseek.key')
+    call add(files, xdg . '/vim-translate/env')
+    call add(files, expand('~/.deepseek_api_key'))
+    return files
+endfunction
+
+" 给人看的提示：密钥文件该放哪
+function! translate#provider#key_file_hint() abort
+    let xdg = empty($XDG_CONFIG_HOME) ? expand('~/.config') : $XDG_CONFIG_HOME
+    return xdg . '/vim-translate/deepseek.key'
+endfunction
+
+function! translate#provider#available(name) abort
+    if a:name ==# 'deepseek'
+        return !empty(s:api_key())
+    endif
+    return has_key(s:meta, a:name)
+endfunction
+
+function! s:system_prompt(tl) abort
+    return '你是翻译引擎。把用户提供的文本逐句翻译成 '
+                \ . a:tl . "。\n"
+                \ . "要求：\n"
+                \ . "- 输入有几行/几句，就输出几行，每行一句\n"
+                \ . "- 不合并、不省略、不重排、不补写\n"
+                \ . "- 只输出译文，不要解释、不要引号、不要原文\n"
+endfunction
+
+function! translate#provider#deepseek(text, ctx) abort
+    let key = s:api_key()
+    if empty(key)
+        call translate#ctx_error(a:ctx, '缺少 DeepSeek API key：写到 '
+                    \ . translate#provider#key_file_hint() . '（chmod 600），'
+                    \ . '或设 $DEEPSEEK_API_KEY')
+        return
+    endif
+
+    " 有分句就按句送，方便译文和原文逐行对齐
+    let payload = len(a:ctx.sentences) > 1 ? join(a:ctx.sentences, "\n") : a:ctx.text
+
+    let body = json_encode({
+                \ 'model': get(g:, 'translate_deepseek_model', 'deepseek-chat'),
+                \ 'stream': v:true,
+                \ 'temperature': 0,
+                \ 'messages': [
+                \   {'role': 'system', 'content': s:system_prompt(get(a:ctx, 'tl', translate#lang_target()))},
+                \   {'role': 'user', 'content': payload},
+                \ ],
+                \ })
+
+    let cmd = translate#curl#prefix(get(g:, 'translate_timeout', 15) + 45)
+    call extend(cmd, [
+                \ '-N',
+                \ get(g:, 'translate_deepseek_url', 'https://api.deepseek.com/chat/completions'),
+                \ '-H', 'Content-Type: application/json',
+                \ '-H', 'Authorization: Bearer ' . key,
+                \ '-d', body,
+                \ ])
+
+    let a:ctx.errors = []
+    call translate#proc#start(cmd, {
+                \ 'line': function('s:deepseek_line', [a:ctx]),
+                \ 'err': function('s:google_err', [a:ctx]),
+                \ 'done': function('s:deepseek_done', [a:ctx]),
+                \ })
+endfunction
+
+function! s:deepseek_line(ctx, line) abort
+    let line = trim(a:line)
+    if empty(line) || line =~# '^event:'
+        return
+    endif
+
+    if line =~# '^data:'
+        let payload = trim(strpart(line, 5))
+        if payload ==# '[DONE]'
+            return
+        endif
+        try
+            let data = json_decode(payload)
+        catch
+            return
+        endtry
+        if type(data) != v:t_dict
+            return
+        endif
+        let choice = get(data, 'choices', [])
+        let delta = type(choice) == v:t_list && !empty(choice) ? get(choice[0], 'delta', {}) : {}
+        let piece = type(delta) == v:t_dict ? get(delta, 'content', '') : ''
+        if type(piece) == v:t_string && !empty(piece)
+            call translate#ctx_append(a:ctx, piece)
+        endif
+        return
+    endif
+
+    " 非流式错误响应（401 / 402 等）
+    if line =~# '^{'
+        try
+            let data = json_decode(line)
+        catch
+            return
+        endtry
+        if type(data) == v:t_dict && has_key(data, 'error')
+            let err = data.error
+            let msg = type(err) == v:t_dict ? get(err, 'message', string(err)) : string(err)
+            call translate#ctx_error(a:ctx, 'DeepSeek: ' . msg)
+        endif
+    endif
+endfunction
+
+function! s:deepseek_done(ctx, status) abort
+    if a:ctx.finished
+        return
+    endif
+    if a:status > 0
+        call translate#ctx_error(a:ctx, 'curl 退出码 ' . a:status
+                    \ . (empty(a:ctx.errors) ? '' : ': ' . join(a:ctx.errors, ' ')))
+        return
+    endif
+
+    let text = a:ctx.stream
+    if empty(trim(text))
+        let detail = empty(a:ctx.errors) ? '' : ': ' . join(a:ctx.errors, ' ')
+        call translate#ctx_error(a:ctx, 'DeepSeek 返回空内容' . detail)
+        return
+    endif
+
+    let trans = []
+    for line in split(text, "\n")
+        let line = trim(line)
+        if !empty(line)
+            call add(trans, line)
+        endif
+    endfor
+    let src = len(a:ctx.sentences) == len(trans) ? a:ctx.sentences : []
+    call translate#ctx_finish(a:ctx, trans, src)
+endfunction

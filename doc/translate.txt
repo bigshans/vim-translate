@@ -1,0 +1,246 @@
+*translate.txt*  在 Vim 里翻译句子 / 查词 / 原地替换 / 读发音
+
+==============================================================================
+CONTENTS                                               *translate-contents*
+
+    1. 命令 ......................................... |translate-commands|
+    2. 参数 ......................................... |translate-flags|
+    3. 映射 ......................................... |translate-mappings|
+    4. 配置 ......................................... |translate-config|
+    5. provider ..................................... |translate-provider|
+    6. 密钥 ......................................... |translate-deepseek-key|
+    7. 内部接口 ..................................... |translate-api|
+
+==============================================================================
+1. 命令                                                 *translate-commands*
+
+只有一个动作命令，行为全由参数决定，查词 / 翻译 / 替换 / 发音都不是独立
+命令。
+
+:Translate [参数] [{文本}]                              *:Translate*
+        自动判断：单个英文词/短词组先查词典（音标 + 释义），其余走机器
+        翻译。不给文本时取光标所在句子；给了范围就作用在选中的行。
+        词典命中时，普通机翻会附在下面。
+        带 ! 在免费源之间轮换。
+
+        常用写法：
+             :Translate
+             :Translate!                       " 换个免费源再翻一次
+             :Translate --to=en 我明天到        " 指定目标语言（= 反向翻）
+             :Translate --from=zh-CN --to=en
+             :Translate --provider=google hello
+             :'<,'>Translate --replace --to=en  " 选中几行，翻译并替换
+             :Translate --speak hello           " 只读发音
+             :Translate --ai 你好               " 强制 AI 翻译
+
+:TranslateProvider [{类} [{名}]]                *:TranslateProvider*
+        不是翻译动作，是配置：显示 / 切换 dict、translate、ai 三类各用什么源。
+            :TranslateProvider                    " 看当前配置
+            :TranslateProvider ai deepseek        " 指定 AI 源
+            :TranslateProvider translate google
+
+==============================================================================
+2. 参数                                                   *translate-flags*
+
+参数写在文本前面，可以组合：
+
+    --to={语言}        目标语言，等价 --target；例如 --to=en
+    --from={语言}      源语言，等价 --source
+    --replace          原地替换，不弹窗
+    --speak            只读发音（有道音频）
+    --provider={名}    指定源：youdao / google / deepseek
+    --ai               等价 --provider=deepseek（要 key、要钱）
+
+目标语言补全候选：auto zh-CN zh-TW en ja ko fr de ru es pt it ar th vi。
+
+方向不需要独立命令：想反向翻就指定 --to，例如 :Translate --to=en。
+当前方向会显示在弹窗标题上，比如 translate / google  zh-CN→en。
+
+--replace 的细节 ~
+    - 普通模式：只替换光标所在句子，行内其他内容和缩进都不动
+    - 视觉模式 / 给了范围：逐行一对一替换，每行保留自己的缩进
+    - 原文在译文返回前被改动过，会自动放弃替换
+    - 一次最多替换 g:translate_replace_maxlines 行
+    - 用 setline() 落地，可以 u 撤销
+    - 不接受文本参数（只能作用在光标/选区上）
+
+--speak 的细节 ~
+    - 给文本就读那段文本，否则读光标下的词
+    - 音频来自有道 https://dict.youdao.com/dictvoice ，英/美音由
+      g:translate_speech_accent 决定
+
+==============================================================================
+3. 映射                                                 *translate-mappings*
+
+默认不设任何快捷键，只提供 <Plug>：
+
+    <Plug>(translate-sentence)     翻译光标句子
+    <Plug>(translate-selection)    翻译选区
+    <Plug>(translate-replace)      翻译并替换
+    <Plug>(translate-speak)        读光标下词的发音
+
+自己映射，例如 >
+    nmap <Leader>tt <Plug>(translate-sentence)
+    xmap <Leader>tt <Plug>(translate-selection)
+    nmap <Leader>tr <Plug>(translate-replace)
+    xmap <Leader>tr <Plug>(translate-replace)
+    nmap <Leader>ts <Plug>(translate-speak)
+<
+
+弹窗关闭：<Esc> 专门关弹窗（不吃别的键）；光标移动、进入插入模式、
+开始敲命令行、切窗/换 buffer 时自动关，所以不会出现「按键被吞」或者
+「弹窗挡着不走」的问题。刚打开的那一小段时间（g:translate_close_grace）
+内的自动事件会被忽略，因为视觉选区的命令收尾时 Vim 会自己把光标挪回选区
+开头，否则弹窗会刚出来就被关掉。Neovim 的浮窗用同一套逻辑。
+
+==============================================================================
+4. 配置                                                 *translate-config*
+
+自动判断 ~
+g:translate_auto_dict          默认 1，单词优先查词典
+g:translate_word_maxlen        认为「是查词」的最大长度，默认 30
+g:translate_word_maxwords      最多几个词还算词组，默认 3
+
+三类 provider ~
+g:translate_dict_provider      默认 'youdao'
+g:translate_translate_provider 默认 'google'
+g:translate_ai_provider        默认 'deepseek'
+g:translate_ai_in_rotation     默认 0；设 1 才让 AI 进自动轮换（要花钱）
+
+语言 ~
+g:translate_source_lang        默认 'auto'
+g:translate_target_lang        默认 'zh-CN'
+g:translate_show_source        多句时是否显示原文，默认 1
+
+显示 ~
+g:translate_source_mark        原文行的前缀标记，默认 '   │ '
+                               设成 '' 就只靠高亮区分
+g:translate_close_grace        弹窗打开后多久内忽略自动关闭，默认 0.25 秒
+                               （视觉选区命令收尾时 Vim 会挪光标）
+
+词典展示 ~
+g:translate_dict_with_translation  词典命中后是否附一行机翻，默认 1
+g:translate_dict_max_senses        最多几条释义，默认 6
+g:translate_dict_sense_lines       每条释义最多几行，默认 4
+g:translate_dict_examples          是否附双语例句，默认 0
+
+替换 ~
+g:translate_replace_maxlines   一次最多替换多少行，默认 20
+
+弹窗 ~
+g:translate_width              宽度，默认 60
+g:translate_maxheight          最大高度，默认 20
+
+网络 ~
+g:translate_max_chars          Google 单次请求上限，默认 1200
+g:translate_timeout            curl 超时秒数，默认 15
+g:translate_deepseek_model     默认 'deepseek-chat'
+
+代理与镜像 ~
+g:translate_proxy              全局代理，支持 http:// socks4:// socks5://
+                               socks5h://；不设就让 curl 自己读
+                               https_proxy / all_proxy
+g:translate_google_url         Google 接口地址，默认
+                               https://translate.googleapis.com/translate_a/single
+g:translate_youdao_url         词典接口，默认 https://dict.youdao.com/jsonapi
+g:translate_youdao_voice       发音接口，默认
+                               https://dict.youdao.com/dictvoice
+g:translate_deepseek_url       默认
+                               https://api.deepseek.com/chat/completions
+
+发音 ~
+g:translate_speech_accent      1 = 英音，2 = 美音，默认 2
+g:translate_player             自定义播放器命令，默认找 mpv 再找 ffplay
+
+高亮组 ~
+原文行和词头都会上色，全部是 default link，直接 highlight 覆盖即可：
+
+    TranslateWord      词头（有道的 return-phrase）
+    TranslatePhone     音标
+    TranslatePos       词性前缀（int. / n. / vt.）
+    TranslateDef       释义正文
+    TranslateTrans     译文
+    TranslateSource    原文行（含 g:translate_source_mark 标记）
+    TranslateIndex     多句时的序号（1. 2.）
+    TranslateNote      「… 还有 N 条释义」之类的提示
+
+例： >
+    highlight TranslateSource guifg=#6c7086 ctermfg=242 gui=italic
+<
+
+==============================================================================
+5. provider                                             *translate-provider*
+
+三类，按 kind 区分：
+
+dict（词典，免费）
+    youdao     https://dict.youdao.com/jsonapi
+               音标（英/美）+ 按词性分组的中文释义 + 双语例句。
+               无 key、无签名；只有目标语言是中文时才会用。
+
+translate（普通机翻，免费）
+    google     https://translate.googleapis.com/translate_a/single
+               无需 key，返回天然按句对齐，长文本按句子边界切块并发。
+
+ai（AI 翻译，要 key、要钱）
+    deepseek   https://api.deepseek.com/chat/completions
+               SSE 流式；送之前按句切开让输出行数与原句对齐。
+
+自动流程：文本像词 + 目标是中文 → youdao，查不到再 google；
+否则 → google。AI 默认不在流程里，除非 g:translate_ai_in_rotation，
+或者显式 --ai / --provider=deepseek。
+
+代理与镜像 ~
+所有请求都走 translate#curl#prefix()，所以只要设 g:translate_proxy 或环境变量
+https_proxy / all_proxy 就整体生效（含词典和发音）。代理示例： >
+
+    let g:translate_proxy = 'socks5h://127.0.0.1:1080'
+<
+想要换掉 Google，g:translate_google_url 认两种接口形态：
+    .../translate_a/single   默认，按句分段，能逐句对齐原文
+    .../translate_a/t        整段返回，例如
+                             https://clients5.google.com/translate_a/t
+换域名也行，比如 https://translate.google.com/translate_a/single。
+有道 / DeepSeek 的地址同样可以指向自建反代。
+
+==============================================================================
+6. 密钥                                        *translate-deepseek-key*
+
+DeepSeek 的 key 查找顺序：
+
+    1. g:translate_deepseek_key（别写进被 git 跟踪的文件）
+    2. $DEEPSEEK_API_KEY
+    3. 密钥文件，默认 ~/.config/vim-translate/deepseek.key
+       （也认 $XDG_CONFIG_HOME/vim-translate/{deepseek.key,env} 和
+       ~/.deepseek_api_key；g:translate_key_file 可改）
+
+密钥文件里可以直接放一行 key，也可以写 DEEPSEEK_API_KEY=xxx 或
+export DEEPSEEK_API_KEY=xxx，# 开头是注释。
+
+    mkdir -p ~/.config/vim-translate
+    printf '%s\n' 'sk-xxxx' > ~/.config/vim-translate/deepseek.key
+    chmod 600 ~/.config/vim-translate/deepseek.key
+
+==============================================================================
+7. 内部接口                                               *translate-api*
+
+translate#submit(text [, provider [, opts]])  异步发起，opts 可含
+                                               sl/tl/sink/target
+translate#cmd                                 :Translate 的实现
+translate#parse_args(args)                    解析参数
+translate#complete_args / complete_lang       参数与语言补全
+translate#from_cursor / from_range            当前句子 / 行范围
+translate#cursor_text / current_word          取文本
+translate#sentence_at(line, byteidx)          取句子
+translate#split_sentences / chunks            切句 / 切块
+translate#replace_range / replace_cursor      替换（也可单独调用）
+translate#render / render_pairs               渲染（返回带 kind/spans 的行）
+translate#last()                              最近一次渲染结果
+translate#dict#entry / lines / wrap / speak   词典相关
+translate#curl#prefix([timeout])              curl 公共参数（超时 + 代理）
+translate#proc#start(cmd, opts)               统一异步子进程（Vim/Neovim）
+translate#ui#open/set/close/is_open/text()    弹窗
+
+回调约定见 autoload/translate/proc.vim 头部注释。
+
+ vim:tw=78:ts=8:ft=help:norl:
