@@ -135,9 +135,9 @@ function! translate#provider#config(...) abort
     endif
 
     let kind = a:1
-    " :TranslateProvider ai key [--clear]  写入 / 清除密钥文件
-    if kind ==# 'key' || (kind ==# 'ai' && a:0 > 1 && a:2 ==# 'key')
-        return translate#provider#key_command(a:0 > 2 ? a:3 : '')
+    " :TranslateProvider key [--clear]  写入 / 清除密钥文件
+    if kind ==# 'key'
+        return translate#provider#key_command(a:0 > 1 ? a:2 : '')
     endif
     if index(['dict', 'translate', 'ai'], kind) < 0
         echoerr 'translate: kind 只能是 dict / translate / ai'
@@ -149,8 +149,32 @@ function! translate#provider#config(...) abort
     endif
 
     let name = a:2
-    if translate#provider#kind(name) !=# kind
-        echoerr 'translate: ' . name . ' 不是 ' . kind . ' 类 provider'
+
+    " ai 类还兼管密钥：
+    "   :TranslateProvider ai key          交互输入（推荐）
+    "   :TranslateProvider ai key --clear  删除
+    "   :TranslateProvider ai sk-xxx       直接给 key（会提示历史泄露风险）
+    if kind ==# 'ai'
+        if name ==# 'key'
+            return translate#provider#key_command(a:0 > 2 ? a:3 : '')
+        endif
+        if name ==# '--clear' || name ==# 'clear'
+            return translate#provider#key_command('--clear')
+        endif
+        if translate#provider#kind(name) !=# 'ai'
+            if name =~# '^sk-\|^\S\{20,}$'
+                return translate#provider#key_command(name)
+            endif
+            echohl ErrorMsg
+            echomsg 'translate: ' . name . ' 不是 ai 类 provider'
+                        \ . '（保存 key 用 :TranslateProvider ai key）'
+            echohl None
+            return
+        endif
+    elseif translate#provider#kind(name) !=# kind
+        echohl ErrorMsg
+        echomsg 'translate: ' . name . ' 不是 ' . kind . ' 类 provider'
+        echohl None
         return
     endif
     if kind ==# 'dict'
@@ -406,12 +430,23 @@ function! translate#provider#key_command(...) abort
     endif
 
     let key = ''
-    try
-        let key = trim(inputsecret('DeepSeek API key（输入不回显）: '))
-    catch /^Vim:Interrupt$/
-        echo 'translate: 已取消'
-        return
-    endtry
+    if !empty(arg) && arg !=# '--clear'
+        " 直接把 key 当参数传进来的情况
+        let key = arg
+        echohl WarningMsg
+        echomsg 'translate: key 写在命令行里会进 :history / .viminfo，'
+                    \ . '下次建议用 :TranslateProvider ai key（交互输入，不回显）'
+        echohl None
+        " 尽量把这行历史抹掉
+        silent! call histdel(':', 'TranslateProvider')
+    else
+        try
+            let key = trim(inputsecret('DeepSeek API key（输入不回显）: '))
+        catch /^Vim:Interrupt$/
+            echo 'translate: 已取消'
+            return
+        endtry
+    endif
     if empty(key)
         echo 'translate: 没输入内容，保留原配置'
         return

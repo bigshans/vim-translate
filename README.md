@@ -62,8 +62,9 @@ DeepSeek 的 key 不要写进被 git 跟踪的配置。查找顺序：
 直接让插件写（输入不回显，目录不存在会自动建，权限 600）：
 
 ```vim
-:TranslateProvider ai key          " 输入并保存
+:TranslateProvider ai key          " 交互输入并保存（推荐，不回显）
 :TranslateProvider ai key --clear  " 删除
+:TranslateProvider ai sk-xxxx      " 直接把 key 当参数（会进命令行历史，插件会警告）
 ```
 
 或者手动放文件：
