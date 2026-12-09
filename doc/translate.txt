@@ -225,9 +225,19 @@ DeepSeek 的 key 查找顺序：
 密钥文件里可以直接放一行 key，也可以写 DEEPSEEK_API_KEY=xxx 或
 export DEEPSEEK_API_KEY=xxx，# 开头是注释。
 
+不想手写文件就直接用命令，它会用 inputsecret() 读（输入不回显），
+目录不存在会自动建（0700），文件写成 600：
+
+    :TranslateProvider ai key          " 交互输入 key 并保存
+    :TranslateProvider ai key --clear  " 删掉密钥文件
+
+要自己写也行：
+
     mkdir -p ~/.config/vim-translate
     printf '%s\n' 'sk-xxxx' > ~/.config/vim-translate/deepseek.key
     chmod 600 ~/.config/vim-translate/deepseek.key
+
+:TranslateProvider 不带参数时会显示 ai 是「key 已配置」还是「无 key」。
 
 ==============================================================================
 7. 内部接口                                               *translate-api*

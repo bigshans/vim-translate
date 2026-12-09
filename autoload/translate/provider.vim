@@ -127,13 +127,18 @@ function! translate#provider#config(...) abort
                     \ . '   translate: ' . translate#provider#default('translate')
                     \ . '   ai: ' . translate#provider#default('ai')
                     \ . ' (' . (translate#provider#available(translate#provider#default('ai'))
-                    \           ? 'key 已配置' : '无 key') . ')'
+                    \           ? 'key 已配置'
+                    \           : '无 key，用 :TranslateProvider ai key 写入') . ')'
         echo '全部: ' . join(s:order, ', ')
                     \ . '   免费: ' . join(filter(copy(s:order), 'translate#provider#is_free(v:val)'), ', ')
         return
     endif
 
     let kind = a:1
+    " :TranslateProvider ai key [--clear]  写入 / 清除密钥文件
+    if kind ==# 'key' || (kind ==# 'ai' && a:0 > 1 && a:2 ==# 'key')
+        return translate#provider#key_command(a:0 > 2 ? a:3 : '')
+    endif
     if index(['dict', 'translate', 'ai'], kind) < 0
         echoerr 'translate: kind 只能是 dict / translate / ai'
         return
@@ -375,8 +380,85 @@ endfunction
 
 " 给人看的提示：密钥文件该放哪
 function! translate#provider#key_file_hint() abort
+    if !empty(get(g:, 'translate_key_file', ''))
+        return expand(g:translate_key_file)
+    endif
     let xdg = empty($XDG_CONFIG_HOME) ? expand('~/.config') : $XDG_CONFIG_HOME
     return xdg . '/vim-translate/deepseek.key'
+endfunction
+
+" :TranslateProvider ai key
+" 交互输入（不回显），自动建目录、写文件、chmod 600
+" 加 --clear 就删掉密钥文件
+function! translate#provider#key_command(...) abort
+    let arg = a:0 ? trim(a:1) : ''
+    let path = translate#provider#key_file_hint()
+    let dir = fnamemodify(path, ':h')
+
+    if arg ==# '--clear' || arg ==# 'clear'
+        if filereadable(path)
+            call delete(path)
+            echo 'translate: 已删除 ' . path
+        else
+            echo 'translate: 没有密钥文件可删（' . path . '）'
+        endif
+        return
+    endif
+
+    let key = ''
+    try
+        let key = trim(inputsecret('DeepSeek API key（输入不回显）: '))
+    catch /^Vim:Interrupt$/
+        echo 'translate: 已取消'
+        return
+    endtry
+    if empty(key)
+        echo 'translate: 没输入内容，保留原配置'
+        return
+    endif
+    if key !~# '^sk-'
+        echo 'translate: 提示：DeepSeek 的 key 一般以 sk- 开头，已按原样保存'
+    endif
+
+    if !translate#provider#save_key(key)
+        return
+    endif
+    echo 'translate: 已保存到 ' . path . '（权限 600）'
+    if translate#provider#available('deepseek')
+        echo 'translate: key 生效，现在可以用 :Translate --ai'
+    else
+        echohl WarningMsg
+        echomsg 'translate: 写进去了但没读到，检查 g:translate_key_file 或文件内容'
+        echohl None
+    endif
+endfunction
+
+" 写密钥文件：目录不存在就建（0700），写完 chmod 600
+function! translate#provider#save_key(key) abort
+    let key = trim(a:key)
+    if empty(key)
+        return 0
+    endif
+    let path = translate#provider#key_file_hint()
+    let dir = fnamemodify(path, ':h')
+    if !isdirectory(dir)
+        try
+            call mkdir(dir, 'p', 0700)
+        catch
+            echohl ErrorMsg
+            echomsg 'translate: 建不了目录 ' . dir . '：' . v:exception
+            echohl None
+            return 0
+        endtry
+    endif
+    if writefile([key], path) != 0
+        echohl ErrorMsg
+        echomsg 'translate: 写入失败 ' . path
+        echohl None
+        return 0
+    endif
+    call setfperm(path, 'rw-------')
+    return 1
 endfunction
 
 function! translate#provider#available(name) abort

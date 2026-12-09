@@ -59,6 +59,15 @@ DeepSeek 的 key 不要写进被 git 跟踪的配置。查找顺序：
 2. `$DEEPSEEK_API_KEY`
 3. 密钥文件，默认 `~/.config/vim-translate/deepseek.key`
 
+直接让插件写（输入不回显，目录不存在会自动建，权限 600）：
+
+```vim
+:TranslateProvider ai key          " 输入并保存
+:TranslateProvider ai key --clear  " 删除
+```
+
+或者手动放文件：
+
 ```sh
 mkdir -p ~/.config/vim-translate
 printf '%s\n' 'sk-xxxx' > ~/.config/vim-translate/deepseek.key
