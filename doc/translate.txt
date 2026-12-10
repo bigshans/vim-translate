@@ -20,7 +20,8 @@ CONTENTS                                               *translate-contents*
 :Translate [参数] [{文本}]                              *:Translate*
         自动判断：单个英文词/短词组先查词典（音标 + 释义），其余走机器
         翻译。不给文本时取光标所在句子；给了范围就作用在选中的行。
-        词典命中时，普通机翻会附在下面。
+        词典命中时，普通机翻会附在下面；配了 AI 的 key 的话（且
+        g:translate_dict_with_ai 开着），AI 译文再附一份，带源名分段。
         带 ! 在免费源之间轮换。
 
         常用写法：
@@ -38,6 +39,12 @@ CONTENTS                                               *translate-contents*
             :TranslateProvider                    " 看当前配置
             :TranslateProvider ai deepseek        " 指定 AI 源
             :TranslateProvider translate google
+
+:TranslateCache [--clear]                             *:TranslateCache*
+        看 / 清进程内的翻译缓存（键 = provider 链 + 语言 + 原文）。
+            :TranslateCache                       " 显示缓存条数
+            :TranslateCache --clear               " 清空（! 也一样）
+            :TranslateCache!                      " 同上
 
 ==============================================================================
 2. 参数                                                   *translate-flags*
@@ -128,6 +135,8 @@ g:translate_close_grace        弹窗打开后多久内忽略自动关闭，默�
 
 词典展示 ~
 g:translate_dict_with_translation  词典命中后是否附一行机翻，默认 1
+g:translate_dict_with_ai           词典命中后是否再附一份 AI 译文，默认 1
+                                   （没配 key 就自动跳过，不会报错）
 g:translate_dict_max_senses        最多几条释义，默认 6
 g:translate_dict_sense_lines       每条释义最多几行，默认 4
 g:translate_dict_examples          是否附双语例句，默认 0
@@ -260,6 +269,7 @@ translate#split_sentences / chunks            切句 / 切块
 translate#replace_range / replace_cursor      替换（也可单独调用）
 translate#render / render_pairs               渲染（返回带 kind/spans 的行）
 translate#last()                              最近一次渲染结果
+translate#clear_cache() / cache_command()     清 / 看翻译缓存（:TranslateCache）
 translate#dict#entry / lines / wrap / speak   词典相关
 translate#curl#prefix([timeout])              curl 公共参数（超时 + 代理）
 translate#proc#start(cmd, opts)               统一异步子进程（Vim/Neovim）

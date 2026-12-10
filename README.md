@@ -12,7 +12,7 @@
 ## 用法
 
 ```vim
-:Translate                       " 自动：词→词典(音标+释义)，句→机翻
+:Translate                       " 自动：词→词典+机翻(+AI)，句→机翻
 :Translate!                      " 换个免费源
 :Translate --to=en 我明天到        " 指定目标语言（也就是反向翻）
 :Translate --from=zh-CN --to=ja
@@ -21,6 +21,7 @@
 :Translate --speak hello          " 只读发音
 :Translate --ai 你好              " 强制走 AI（要 key、要钱）
 :TranslateProvider               " 看/改 dict、translate、ai 各用什么源
+:TranslateCache                  " 看缓存条数；--clear 或 ! 清空
 ```
 
 `<Tab>` 补全：`--to=` / `--from=` 补语言，`--provider=` 补源名，
@@ -30,8 +31,9 @@
 `--speak` / `--provider=` / `--ai`，带 `!` 轮换免费源。
 
 自动判断：单个英文词/短词组（`give up` 这种也算）查有道词典 —— 音标 +
-按词性分组的中文释义，普通机翻附在下面；句子走 Google 翻译。AI 翻译
-（DeepSeek）默认不参与这条流程。
+按词性分组的中文释义，下面再附 Google 机器翻译；如果配了 AI 的 key，还会
+再附一份 AI 译文（两份都带源名分段，`g:translate_dict_with_ai` 可关）。
+句子走 Google 翻译。
 
 默认不设快捷键，用 `<Plug>` 自己 map：
 
@@ -125,6 +127,6 @@ Plug 'bigshans/vim-translate'
   「一行输出 / 一行错误 / 结束」三种事件。
 - 收尾等 `close_cb`（Vim）而不是 `exit_cb`，因为退出码回调可能早于最后一批输出。
 - 超长文本按句子边界切块并发请求，返回后按原顺序合并。
-- 结果按 provider + 目标语言 + 原文 做进程内缓存。
+- 结果按 provider + 目标语言 + 原文 做进程内缓存（`:TranslateCache --clear` 清）。
 - 弹窗只吃 `<Esc>`，其余按键原样放行；光标移动 / 进入插入模式 / 敲命令行 /
   切窗口时自动关（`CursorMoved,InsertEnter,CmdlineEnter,WinLeave,BufLeave`）。

@@ -394,6 +394,7 @@ function! translate#submit(text, ...) abort
                 \ 'stream': '',
                 \ 'trans': [],
                 \ 'src': [],
+                \ 'trans_blocks': [],
                 \ 'dict_lines': [],
                 \ 'has_dict': 0,
                 \ 'errors': [],
@@ -468,13 +469,24 @@ function! translate#ctx_dict(ctx, lines) abort
     call translate#finish(a:ctx)
 endfunction
 
-" 翻译结果
+" 翻译结果。还有排队的源（查词时的 google / AI）就先存起来继续跑
 function! translate#ctx_finish(ctx, trans, src) abort
     if a:ctx.finished
         return
     endif
-    let a:ctx.trans = a:trans
-    let a:ctx.src = a:src
+    call add(a:ctx.trans_blocks, {
+                \ 'provider': a:ctx.provider,
+                \ 'trans': a:trans,
+                \ 'src': a:src,
+                \ })
+    let a:ctx.trans = []
+    let a:ctx.src = []
+    let a:ctx.stream = ''
+    if !empty(a:ctx.chain)
+        call translate#refresh(a:ctx)
+        call translate#next_provider(a:ctx)
+        return
+    endif
     call translate#finish(a:ctx)
 endfunction
 
@@ -485,8 +497,8 @@ function! translate#ctx_error(ctx, msg) abort
     if !empty(a:msg)
         call add(a:ctx.errors, a:msg)
     endif
-    " 还有别的源就静默换下一个
-    if !empty(a:ctx.chain) && !a:ctx.has_dict
+    " 还有别的源就静默换下一个（词典已经拿到也算，失败不影响展示）
+    if !empty(a:ctx.chain)
         call translate#next_provider(a:ctx)
         return
     endif
@@ -540,18 +552,34 @@ endfunction
 
 " 词典行在前，普通译文在后。每行是 {"text": ..., "kind": ...}，
 " kind 决定高亮，ui 层负责落地。
+" 查词时可能同时有机翻（google）和 AI 两份译文，按 provider 分段展示。
 function! translate#render(ctx) abort
     let rows = []
     if !empty(a:ctx.dict_lines)
         call extend(rows, a:ctx.dict_lines)
     endif
-    let pairs = translate#render_pairs(a:ctx.trans, a:ctx.src)
-    if !empty(pairs)
+    let blocks = copy(get(a:ctx, 'trans_blocks', []))
+    if !empty(a:ctx.trans)
+        call add(blocks, {
+                    \ 'provider': get(a:ctx, 'provider', ''),
+                    \ 'trans': a:ctx.trans,
+                    \ 'src': a:ctx.src,
+                    \ })
+    endif
+    let labelled = len(blocks) > 1
+    for block in blocks
+        let pairs = translate#render_pairs(block.trans, block.src)
+        if empty(pairs)
+            continue
+        endif
         if !empty(rows)
             call add(rows, {'text': ''})
         endif
+        if labelled && !empty(get(block, 'provider', ''))
+            call add(rows, {'text': block.provider, 'kind': 'note'})
+        endif
         call extend(rows, pairs)
-    endif
+    endfor
     return empty(rows) ? [{'text': '…'}] : rows
 endfunction
 
@@ -748,4 +776,26 @@ endfunction
 
 function! translate#clear_cache() abort
     let s:cache = {}
+endfunction
+
+" :TranslateCache [--clear]  看 / 清进程内翻译缓存
+function! translate#cache_command(...) abort
+    let arg = a:0 ? trim(a:1) : ''
+    if arg ==# '--clear' || arg ==# 'clear'
+        let n = len(s:cache)
+        call translate#clear_cache()
+        echo printf('translate: 已清理 %d 条翻译缓存', n)
+        return
+    endif
+    if !empty(arg)
+        echohl ErrorMsg
+        echomsg 'translate: 未知参数 ' . arg . '（只认 --clear）'
+        echohl None
+        return
+    endif
+    echo printf('translate: 缓存 %d 条（:TranslateCache --clear 清理）', len(s:cache))
+endfunction
+
+function! translate#complete_cache(arglead, cmdline, cursorpos) abort
+    return filter(['--clear'], 'stridx(v:val, a:arglead) == 0')
 endfunction

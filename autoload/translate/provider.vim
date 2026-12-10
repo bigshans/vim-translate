@@ -87,10 +87,19 @@ function! translate#provider#chain(text, explicit, ...) abort
     let free_trans = translate#provider#default('translate')
     let chain = []
     " 有道给的是中文释义，只有翻成中文时才有意义
-    if s:target_is_chinese(tl) && translate#provider#looks_like_word(a:text)
+    let is_word = s:target_is_chinese(tl) && translate#provider#looks_like_word(a:text)
+    if is_word
         call add(chain, translate#provider#default('dict'))
     endif
     call add(chain, free_trans)
+
+    " 查词时顺手附上 AI 译文；配了 key（或者说「允许」）才走
+    if is_word && get(g:, 'translate_dict_with_ai', 1)
+        let ai = translate#provider#default('ai')
+        if !empty(ai) && translate#provider#available(ai)
+            call add(chain, ai)
+        endif
+    endif
 
     " AI 要花钱，只有明确打开才进轮换
     if get(g:, 'translate_ai_in_rotation', 0)

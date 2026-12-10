@@ -40,6 +40,10 @@ command! -range -nargs=* -bang -complete=customlist,translate#complete_args Tran
 command! -nargs=* -complete=customlist,translate#provider#complete_config TranslateProvider
             \ call translate#provider#config(<f-args>)
 
+" 翻译缓存：不带参数看条数，--clear 或 ! 清空
+command! -bang -nargs=* -complete=customlist,translate#complete_cache TranslateCache
+            \ call translate#cache_command(<bang>0 ? '--clear' : <q-args>)
+
 " ===============
 " 映射
 " ===============
